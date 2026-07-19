@@ -12,6 +12,7 @@ struct SceneEntity {
     glm::vec3 rotationAxis;
     float rotationAngle;
     glm::vec3 scale;
+    GLuint textureID;
 };
 
 // 3D Object Vertices declarations

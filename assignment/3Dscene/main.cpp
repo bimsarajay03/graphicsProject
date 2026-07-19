@@ -12,10 +12,14 @@
 // Include our custom Mesh blueprint and objects
 #include "objects.h"
 
+#define STB_IMAGE_IMPLEMENTATION
+#include "stb_image.h"
+
 // ============================================================
 // GLOBAL SCENE OBJECTS
 // ============================================================
 GLuint shaderProgram;
+GLuint grassTexture;
 Mesh* cubeMesh = nullptr;
 Mesh* pyramidMesh = nullptr;
 Mesh* groundMesh = nullptr;
@@ -28,25 +32,73 @@ const char* vertexShaderSource = R"(
 #version 330 core
 layout (location = 0) in vec3 aPos;
 layout (location = 1) in vec3 aColor;
+layout (location = 2) in vec2 aTexCoord;
 out vec3 color;
+out vec2 TexCoord;
 uniform mat4 model;
 uniform mat4 view;
 uniform mat4 projection;
 void main() {
     gl_Position = projection * view * model * vec4(aPos, 1.0);
     color = aColor;
+    TexCoord = aTexCoord;
 }
 )";
 
 const char* fragmentShaderSource = R"(
 #version 330 core
 in vec3 color;
+in vec2 TexCoord;
 out vec4 FragColor;
-void main() { FragColor = vec4(color, 1.0); }
+uniform sampler2D textureSampler;
+uniform bool useTexture;
+void main() {
+    if (useTexture) {
+        FragColor = texture(textureSampler, TexCoord) * vec4(color, 1.0);
+    } else {
+        FragColor = vec4(color, 1.0);
+    }
+}
 )";
 
 
 // ============================================================
+// Helper function to load texture from file
+GLuint loadTexture(const char* path) {
+    GLuint textureID;
+    glGenTextures(1, &textureID);
+    glBindTexture(GL_TEXTURE_2D, textureID);
+
+    // Set texture wrapping parameters
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    // Set texture filtering parameters
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+
+    // Load image, create texture and generate mipmaps
+    int width, height, nrChannels;
+    stbi_set_flip_vertically_on_load(true);
+    unsigned char *data = stbi_load(path, &width, &height, &nrChannels, 0);
+    if (data) {
+        GLenum format = GL_RGB;
+        if (nrChannels == 1)
+            format = GL_RED;
+        else if (nrChannels == 3)
+            format = GL_RGB;
+        else if (nrChannels == 4)
+            format = GL_RGBA;
+
+        glTexImage2D(GL_TEXTURE_2D, 0, format, width, height, 0, format, GL_UNSIGNED_BYTE, data);
+        glGenerateMipmap(GL_TEXTURE_2D);
+    } else {
+        std::cout << "Failed to load texture at path: " << path << std::endl;
+    }
+    stbi_image_free(data);
+
+    return textureID;
+}
+
 // ENGINE LIFECYCLE
 // ============================================================
 void createShaders() {
@@ -61,17 +113,27 @@ void initialize() {
     glEnable(GL_DEPTH_TEST);
     createShaders();
 
+    // Load textures
+    grassTexture = loadTexture("assets/textures/grass.png");
+
     // Instantiate geometries on the heap using our clean headers
     groundMesh = new Mesh(groundPlane);
+    cubeMesh = new Mesh(cubeVertices);
+    pyramidMesh = new Mesh(pyramidVertices);
 
     sceneEntities = {
-        { groundMesh, glm::vec3(0.0f, -1.5f, -2.0f), glm::vec3(1.0f, 0.0f, 0.0f), 0.0f, glm::vec3(3.0f, 1.0f, 3.0f) }
+        { groundMesh,  glm::vec3( 0.0f, -1.5f, -2.0f), glm::vec3(1.0f, 0.0f, 0.0f),  0.0f, glm::vec3(3.0f, 1.0f, 3.0f), grassTexture },
+        { cubeMesh,    glm::vec3(-1.5f,  0.0f, -2.0f), glm::vec3(0.0f, 1.0f, 0.0f), 45.0f, glm::vec3(1.0f, 1.0f, 1.0f), 0 },
+        { pyramidMesh, glm::vec3( 1.5f,  0.0f, -2.0f), glm::vec3(1.0f, 1.0f, 0.0f), 30.0f, glm::vec3(1.0f, 1.0f, 1.0f), 0 }
     };
 }
 
 void display() {
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     glUseProgram(shaderProgram);
+
+    GLuint useTexLoc = glGetUniformLocation(shaderProgram, "useTexture");
+    GLuint texSamplerLoc = glGetUniformLocation(shaderProgram, "textureSampler");
 
     GLuint modelLoc = glGetUniformLocation(shaderProgram, "model");
     GLuint viewLoc  = glGetUniformLocation(shaderProgram, "view");
@@ -106,6 +168,16 @@ void display() {
         // Send the finalized matrix to the GPU
         glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(model));
         
+        // 4. Configure textures for this entity
+        if (entity.textureID != 0) {
+            glUniform1i(useTexLoc, GL_TRUE);
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, entity.textureID);
+            glUniform1i(texSamplerLoc, 0);
+        } else {
+            glUniform1i(useTexLoc, GL_FALSE);
+        }
+
         entity.mesh->Draw();
     }
 
@@ -116,6 +188,7 @@ void cleanUp() {
     delete cubeMesh;
     delete pyramidMesh;
     delete groundMesh;
+    glDeleteTextures(1, &grassTexture);
 }
 
 void update() { glutPostRedisplay(); }
