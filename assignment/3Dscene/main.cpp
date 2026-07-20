@@ -11,6 +11,7 @@
 
 // Include our custom Mesh blueprint and objects
 #include "objects.h"
+#include "cameraMap.h"
 
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb_image.h"
@@ -27,6 +28,7 @@ GLuint roofTexture;
 GLuint doorTexture;
 GLuint roadTexture;
 GLuint treeTexture;
+GLuint woodTexture;
 
 // Mesh pointers
 Mesh* groundMesh = nullptr;
@@ -141,12 +143,14 @@ void initialize() {
     roofTexture = loadTexture("assets/textures/roof.png");
     doorTexture = loadTexture("assets/textures/door.png");
     roadTexture = loadTexture("assets/textures/road.png");
+    woodTexture = loadTexture("assets/textures/wood.jpg");
 
     // Instantiate geometries on the heap using our clean headers
     groundMesh = new Mesh(groundPlane);
     cubeMesh = new Mesh(cubeVertices);
     pyramidMesh = new Mesh(pyramidVertices);
     roadMesh = new Mesh(roadPlane);
+
     
     // Procedural cylinder (for trunk) and cone (for leaves)
     cylinderMesh = new Mesh(generateCylinder(0.2f, 1.0f, 16));
@@ -161,20 +165,20 @@ void initialize() {
         { roadMesh,     glm::vec3( 0.0f, -1.49f, -1.5f), glm::vec3(1.0f, 0.0f, 0.0f), 0.0f, glm::vec3(5.0f, 1.0f, 0.5f), roadTexture,  false },
         
         // 3. House Body — brick texture, color tinting enabled
-        { cubeMesh,     glm::vec3( 0.0f, -0.7f,  -5.0f), glm::vec3(0.0f, 1.0f, 0.0f), 0.0f, glm::vec3(1.6f, 1.6f, 1.6f), brickTexture, true },
+        { cubeMesh,     glm::vec3( 0.0f, -0.7f,  -5.0f), glm::vec3(0.0f, 1.0f, 0.0f), 0.0f, glm::vec3(1.6f, 1.6f, 1.6f), brickTexture, false },
         
         // 4. House Roof — roof tile texture, color tinting enabled
-        { pyramidMesh,  glm::vec3( 0.0f,  0.5f,  -5.0f), glm::vec3(0.0f, 1.0f, 0.0f), 0.0f, glm::vec3(1.8f, 0.8f, 1.8f), roofTexture,  true },
+        { pyramidMesh,  glm::vec3( 0.0f,  0.5f,  -5.0f), glm::vec3(0.0f, 1.0f, 0.0f), 0.0f, glm::vec3(1.8f, 0.8f, 1.8f), roofTexture,  false },
         
         // 5. Front Door — texture only
         { cubeMesh,     glm::vec3( 0.0f, -1.0f,  -4.18f), glm::vec3(0.0f, 1.0f, 0.0f), 0.0f, glm::vec3(0.5f, 1.0f, 0.02f), doorTexture, false },
         
         // 6. Tree 1 Left — trunk texture only, foliage with color tinting
-        { cylinderMesh, glm::vec3(-2.0f, -1.0f,  -5.0f), glm::vec3(1.0f, 0.0f, 0.0f), 0.0f, glm::vec3(1.0f, 1.0f, 1.0f), doorTexture,  false },
+        { cylinderMesh, glm::vec3(-2.0f, -1.0f,  -5.0f), glm::vec3(1.0f, 0.0f, 0.0f), 0.0f, glm::vec3(1.0f, 1.0f, 1.0f), woodTexture,  false },
         { coneMesh,     glm::vec3(-2.0f, -0.1f,  -5.0f), glm::vec3(1.0f, 0.0f, 0.0f), 0.0f, glm::vec3(1.0f, 1.0f, 1.0f), treeTexture, true },
         
         // 7. Tree 2 Right — trunk texture only, foliage with color tinting
-        { cylinderMesh, glm::vec3( 2.0f, -1.0f,  -5.0f), glm::vec3(1.0f, 0.0f, 0.0f), 0.0f, glm::vec3(1.0f, 1.0f, 1.0f), doorTexture,  false },
+        { cylinderMesh, glm::vec3( 2.0f, -1.0f,  -5.0f), glm::vec3(1.0f, 0.0f, 0.0f), 0.0f, glm::vec3(1.0f, 1.0f, 1.0f), woodTexture,  false },
         { coneMesh,     glm::vec3( 2.0f, -0.1f,  -5.0f), glm::vec3(1.0f, 0.0f, 0.0f), 0.0f, glm::vec3(1.0f, 1.0f, 1.0f), treeTexture, true }
     };
 }
@@ -192,12 +196,8 @@ void display() {
     GLuint projLoc  = glGetUniformLocation(shaderProgram, "projection");
 
     float time = glutGet(GLUT_ELAPSED_TIME) * 0.0003f;
-    // Puts the camera at x = 0, y = 4, z = 7, looking directly at the center
-    glm::mat4 view = glm::lookAt(
-        glm::vec3(0.0f, 4.0f, 7.0f),   // Fixed camera location position
-        glm::vec3(0.0f, 0.0f, -1.0f),  // Point the camera looks at
-        glm::vec3(0.0f, 1.0f, 0.0f)    // Straight up vector orientation
-    );
+    
+    glm::mat4 view = glm::lookAt(cameraPos, cameraPos + cameraFront, cameraUp);
     glUniformMatrix4fv(viewLoc, 1, GL_FALSE, glm::value_ptr(view));
 
     glm::mat4 projection = glm::perspective(glm::radians(45.0f), 800.0f / 600.0f, 0.1f, 100.0f);
@@ -205,6 +205,9 @@ void display() {
 
     for (const auto& entity : sceneEntities) {
         glm::mat4 model = glm::mat4(1.0f);
+
+        // Rotate the entire world 
+        model = glm::rotate(model, glm::radians(sceneRotationAngle), glm::vec3(0.0f, 1.0f, 0.0f));
         
         // 1. Move it into place
         model = glm::translate(model, entity.position);
@@ -254,6 +257,7 @@ void cleanUp() {
 }
 
 void update() { glutPostRedisplay(); }
+
 void reshape(int w, int h) { if (h == 0) h = 1; glViewport(0, 0, w, h); }
 
 int main(int argc, char** argv) {
@@ -267,6 +271,9 @@ int main(int argc, char** argv) {
     glutDisplayFunc(display);
     glutIdleFunc(update);
     glutReshapeFunc(reshape);
+
+    glutKeyboardFunc(handleKeyboard);
+    glutSpecialFunc(handleSpecialKeys);
 
     glutMainLoop();
     cleanUp();
